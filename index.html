@@ -252,7 +252,7 @@ const firebaseConfig = {
 /* ===================================================================== */
 
 /* Comptes Google autorisés à piloter l'outil (espace professeur) */
-const APP_VERSION = 'v9 – 16/12';
+const APP_VERSION = 'v10 – 16/12';
 const ADMIN_EMAILS = ['florianeude@gmail.com', 'cosperecemeric@gmail.com', 'yveslecalvez22@gmail.com'];
 /* Gmail ignore les points : florian.eude@ = florianeude@ */
 const normEmail = e => { e = String(e || '').toLowerCase().trim(); const [u, d] = e.split('@'); return (d === 'gmail.com' || d === 'googlemail.com') ? u.replace(/\./g, '') + '@gmail.com' : e; };
@@ -268,7 +268,7 @@ const DEFAULT_CRITERIA = [
   { id:'but',       emoji:'⚽', label:'But marqué',       points:2,   goal:true  },
   { id:'arret',     emoji:'🧤', label:'Arrêt du gardien', points:0.5, goal:false }
 ];
-const DEFAULT_CONFIG = { title:'Futsal UNSS', format:'2 × 10 min', faultThreshold:3, criteria:DEFAULT_CRITERIA, teams:[] };
+const DEFAULT_CONFIG = { title:'Futsal UNSS', format:'2 × 10 min', faultThreshold:3, unssWin:3, unssDraw:1, unssLoss:0, criteria:DEFAULT_CRITERIA, teams:[] };
 
 /* ---------------- Utilitaires ---------------- */
 const $ = s => document.querySelector(s);
@@ -411,11 +411,15 @@ function standings() {
   list.forEach((t, i) => { const k = Math.round(t.pts * 100); if (k !== prev) rank = i + 1; prev = k; t.rank = rank; });
   return list;
 }
-/* Classement UNSS (fédéral) : victoires, puis total des fautes du tournoi (moins de fautes = mieux classé) */
+/* Classement UNSS (fédéral) : points (victoire/nul/défaite, réglables), puis total des fautes du tournoi (moins de fautes = mieux classé) */
+const numOr = (v, d) => { const n = Number(v); return v === '' || v == null || isNaN(n) ? d : n; };
+function unssPts() { const c = cfg(); return { w: numOr(c.unssWin, 3), d: numOr(c.unssDraw, 1), l: numOr(c.unssLoss, 0) }; }
 function standingsUNSS() {
-  const list = standings().map(t => Object.assign({}, t)).sort((a, b) => b.w - a.w || a.fouls - b.fouls || a.name.localeCompare(b.name));
+  const P = unssPts();
+  const list = standings().map(t => Object.assign({}, t, { up: t.w * P.w + t.d * P.d + t.l * P.l }))
+    .sort((a, b) => b.up - a.up || a.fouls - b.fouls || a.name.localeCompare(b.name));
   let prev = null, rank = 0;
-  list.forEach((t, i) => { const k = t.w + '|' + t.fouls; if (k !== prev) rank = i + 1; prev = k; t.rank = rank; });
+  list.forEach((t, i) => { const k = t.up + '|' + t.fouls; if (k !== prev) rank = i + 1; prev = k; t.rank = rank; });
   return list;
 }
 function roundRobin(list) {
@@ -644,12 +648,13 @@ function classementUNSSScreen() {
   const done = sortedMatches().filter(m => m.status === 'done').length;
   const rows = st.length ? st.map(t => `<tr class="${t.rank === 1 && t.played ? 'first' : ''}">
       <td>${t.rank === 1 && t.played ? '🏆' : t.rank}</td><td class="tn">${esc(t.name)}</td><td>${t.played}</td>
-      <td class="tot">${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.fouls}</td>
+      <td class="tot">${fmtP(t.up)}</td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.fouls}</td>
       <td class="mut">${t.gf}/${t.ga}</td></tr>`).join('')
-    : `<tr><td colspan="8" class="empty">Aucune équipe enregistrée pour le moment</td></tr>`;
+    : `<tr><td colspan="9" class="empty">Aucune équipe enregistrée pour le moment</td></tr>`;
+  const P = unssPts();
   return `
-    <div class="clTitle">🥇 Classement UNSS<small>Victoires, puis moins de fautes · ${done} match${done > 1 ? 's' : ''} joué${done > 1 ? 's' : ''}</small></div>
-    <table class="clTable"><thead><tr><th>Rang</th><th style="text-align:left">Équipe</th><th>Matchs</th><th>Victoires</th><th>Nuls</th><th>Défaites</th><th>Fautes</th><th>Buts (info)</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="clTitle">🥇 Classement UNSS<small>V ${fmtP(P.w)} pt · N ${fmtP(P.d)} pt · D ${fmtP(P.l)} pt · à égalité, moins de fautes · ${done} match${done > 1 ? 's' : ''} joué${done > 1 ? 's' : ''}</small></div>
+    <table class="clTable"><thead><tr><th>Rang</th><th style="text-align:left">Équipe</th><th>Matchs</th><th>Points</th><th>Victoires</th><th>Nuls</th><th>Défaites</th><th>Fautes</th><th>Buts (info)</th></tr></thead><tbody>${rows}</tbody></table>
     ${nm ? `<div class="nextBox"><div class="mut">Prochain match</div><b class="A">${esc(nm.teamA)}</b> <b class="mut">vs</b> <b class="B">${esc(nm.teamB)}</b></div>` : ''}`;
 }
 function renderPublic() {
@@ -816,7 +821,7 @@ function bilanHTML() {
       <div class="row" style="margin-top:0;justify-content:space-between"><h3 style="margin:0">🥇 Classement UNSS (qualificatif)</h3>
       <div class="row" style="margin:0"><button data-act="display" data-v="unss">📺 Afficher sur l'écran</button></div></div>
       <div class="scroll">${classementUNSSScreen().replace('class="clTitle"', 'class="clTitle hidden"')}</div>
-      <p class="mut">Classement au nombre de victoires. En cas d'égalité, l'équipe qui a commis le moins de fautes collectives sur l'ensemble du tournoi est classée devant.</p>
+      <p class="mut">Classement aux points (victoire ${fmtP(unssPts().w)} pt, nul ${fmtP(unssPts().d)} pt, défaite ${fmtP(unssPts().l)} pt, modifiables dans Réglages). En cas d'égalité de points, l'équipe qui a commis le moins de fautes collectives sur l'ensemble du tournoi est classée devant.</p>
     </div>
     <div class="card"><h3>Détail des actions par équipe (cumul de la journée)</h3><div class="scroll">
       <table class="dataTable"><thead><tr><th>Équipe</th>${crit.map(c => `<th class="c">${esc(c.label)}</th>`).join('')}<th class="c">Fautes</th><th class="c">Cartons blancs</th><th class="c">Note</th></tr></thead>
@@ -831,9 +836,9 @@ function exportPDF() {
     <h2>Évaluation du match (évaluation collective)</h2>
     <table><thead><tr><th>Rang</th><th class="l">Équipe</th><th>Matchs</th><th>Note totale</th><th>Moyenne / match</th><th>Fautes</th><th>V-N-D (info)</th><th>Buts pour / contre (info)</th></tr></thead>
     <tbody>${st.map(t => `<tr><td>${t.rank}</td><td class="l"><b>${esc(t.name)}</b></td><td>${t.played}</td><td><b>${fmt(t.pts)}</b></td><td>${t.played ? fmt(t.pts / t.played) : '–'}</td><td>${t.fouls}</td><td>${t.w}-${t.d}-${t.l}</td><td>${t.gf} / ${t.ga}</td></tr>`).join('')}</tbody></table>
-    <h2>Classement UNSS (victoires, puis moins de fautes)</h2>
-    <table><thead><tr><th>Rang</th><th class="l">Équipe</th><th>Matchs</th><th>Victoires</th><th>Nuls</th><th>Défaites</th><th>Fautes</th><th>Buts pour / contre (info)</th></tr></thead>
-    <tbody>${standingsUNSS().map(t => `<tr><td>${t.rank}</td><td class="l"><b>${esc(t.name)}</b></td><td>${t.played}</td><td><b>${t.w}</b></td><td>${t.d}</td><td>${t.l}</td><td>${t.fouls}</td><td>${t.gf} / ${t.ga}</td></tr>`).join('')}</tbody></table>
+    <h2>Classement UNSS (V ${fmtP(unssPts().w)} · N ${fmtP(unssPts().d)} · D ${fmtP(unssPts().l)} pt, puis moins de fautes)</h2>
+    <table><thead><tr><th>Rang</th><th class="l">Équipe</th><th>Matchs</th><th>Points</th><th>Victoires</th><th>Nuls</th><th>Défaites</th><th>Fautes</th><th>Buts pour / contre (info)</th></tr></thead>
+    <tbody>${standingsUNSS().map(t => `<tr><td>${t.rank}</td><td class="l"><b>${esc(t.name)}</b></td><td>${t.played}</td><td><b>${fmtP(t.up)}</b></td><td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.fouls}</td><td>${t.gf} / ${t.ga}</td></tr>`).join('')}</tbody></table>
     <h2>Détail des actions par équipe</h2>
     <table><thead><tr><th class="l">Équipe</th>${crit.map(c => `<th>${esc(c.label)}</th>`).join('')}<th>Fautes</th><th>Cartons blancs</th></tr></thead>
     <tbody>${st.map(t => `<tr><td class="l">${esc(t.name)}</td>${crit.map(c => `<td>${t.c[c.id] || 0}</td>`).join('')}<td>${t.fouls}</td><td>${t.cards}</td></tr>`).join('')}</tbody></table>
@@ -854,6 +859,13 @@ function renderSettings() {
       <label>Titre affiché<input id="setTitle" value="${esc(c.title)}"></label>
       <label>Format des matchs (affiché)<input id="setFormat" value="${esc(c.format || '')}" placeholder="2 × 10 min"></label>
       <label>Coup de pied de réparation à partir de la faute n°<input id="setThr" type="number" min="1" max="10" value="${Number(c.faultThreshold) || 3}"></label>
+    </div></div>
+    <div class="card"><h3>🥇 Classement UNSS</h3>
+      <p class="mut">Points attribués selon le résultat du match. En cas d'égalité de points, l'équipe avec le moins de fautes collectives sur le tournoi passe devant.</p>
+      <div class="formGrid">
+      <label>Points pour une victoire<input id="setWin" type="number" step="0.5" value="${unssPts().w}"></label>
+      <label>Points pour un match nul<input id="setDraw" type="number" step="0.5" value="${unssPts().d}"></label>
+      <label>Points pour une défaite<input id="setLoss" type="number" step="0.5" value="${unssPts().l}"></label>
     </div></div>
     <div class="card"><h3>Barème de la note d'équipe (bonus uniquement)</h3>
       <p class="mut">Points gagnés par l'équipe pour chaque action. Cochez « But » sur le critère qui compte comme but marqué (il sert à calculer le score du match).</p>
@@ -1051,6 +1063,9 @@ document.addEventListener('click', async e => {
           'config/title': $('#setTitle').value.trim() || 'Futsal UNSS',
           'config/format': $('#setFormat').value.trim(),
           'config/faultThreshold': Math.max(1, parseInt($('#setThr').value, 10) || 3),
+          'config/unssWin': numOr($('#setWin').value, 3),
+          'config/unssDraw': numOr($('#setDraw').value, 1),
+          'config/unssLoss': numOr($('#setLoss').value, 0),
           'config/criteria': critEdit.map(c => ({ id: c.id, emoji: c.emoji || '', label: c.label, points: Number(c.points) || 0, goal: !!c.goal }))
         });
         toast('Réglages enregistrés', 'ok'); break;
