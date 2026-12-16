@@ -249,7 +249,7 @@ const firebaseConfig = {
 /* ===================================================================== */
 
 /* Comptes Google autorisés à piloter l'outil (espace professeur) */
-const APP_VERSION = 'v7 – 16/12';
+const APP_VERSION = 'v8 – 16/12';
 const ADMIN_EMAILS = ['florianeude@gmail.com', 'cosperecemeric@gmail.com', 'yveslecalvez22@gmail.com'];
 /* Gmail ignore les points : florian.eude@ = florianeude@ */
 const normEmail = e => { e = String(e || '').toLowerCase().trim(); const [u, d] = e.split('@'); return (d === 'gmail.com' || d === 'googlemail.com') ? u.replace(/\./g, '') + '@gmail.com' : e; };
@@ -440,6 +440,12 @@ DB.on('live/current', v => {
 });
 DB.on('live/public', v => { S.pub = v; refresh('pub'); });
 DB.on('live/display', v => { S.display = v || 'match'; refresh('pub'); });
+/* Si le prof utilise une version plus récente, l'écran de projection se recharge tout seul (une fois) */
+DB.on('live/appVersion', v => {
+  if (!v || v === APP_VERSION || !(S.view === 'ecran' || S.view === 'direct')) return;
+  try { if (sessionStorage.getItem('reloadedFor') === v) return; sessionStorage.setItem('reloadedFor', v); } catch (e) { return; }
+  location.reload();
+});
 
 /* Le PC du professeur recopie les actions de la tablette vers l'affichage public */
 let unsubCode = null, unsubTab = null, mirrorTimer = null, lastPubJson = '';
@@ -626,7 +632,7 @@ function classementScreen() {
       <td class="mut">${t.w}-${t.d}-${t.l} · ${t.gf}/${t.ga}</td></tr>`).join('')
     : `<tr><td colspan="7" class="empty">Aucune équipe enregistrée pour le moment</td></tr>`;
   return `
-    <div class="clTitle">🏆 Classement de la journée<small>Évaluation collective · ${done} match${done > 1 ? 's' : ''} joué${done > 1 ? 's' : ''}</small></div>
+    <div class="clTitle">🏆 Évaluation du match<small>Évaluation collective · ${done} match${done > 1 ? 's' : ''} joué${done > 1 ? 's' : ''}</small></div>
     <table class="clTable"><thead><tr><th>Rang</th><th style="text-align:left">Équipe</th><th>Matchs</th><th>Note totale</th><th>Moyenne</th><th>Fautes</th><th>V-N-D · buts (info)</th></tr></thead><tbody>${rows}</tbody></table>
     ${nm ? `<div class="nextBox"><div class="mut">Prochain match</div><b class="A">${esc(nm.teamA)}</b> <b class="mut">vs</b> <b class="B">${esc(nm.teamB)}</b></div>` : ''}`;
 }
@@ -676,7 +682,7 @@ function renderProfTop() {
       <button data-act="openScreen">📺 Ouvrir l'écran de projection</button>
       <span class="seg"><span class="lbl">Écran :</span>
         <button data-act="display" data-v="match" class="${S.display === 'match' ? 'on' : ''}">Match</button>
-        <button data-act="display" data-v="classement" class="${S.display === 'classement' ? 'on' : ''}">Classement</button>
+        <button data-act="display" data-v="classement" class="${S.display === 'classement' ? 'on' : ''}">Évaluation du match</button>
         <button data-act="display" data-v="unss" class="${S.display === 'unss' ? 'on' : ''}">Classement UNSS</button></span>
       <button data-act="logout" class="ghost">Déconnexion</button>
     </div></header>
@@ -784,7 +790,7 @@ function renderMatchList() {
 function bilanHTML() {
   const st = standings(), crit = criteria();
   return `<div class="card">
-      <div class="row" style="margin-top:0;justify-content:space-between"><h3 style="margin:0">🏆 Classement de la journée (évaluation collective)</h3>
+      <div class="row" style="margin-top:0;justify-content:space-between"><h3 style="margin:0">🏆 Évaluation du match (évaluation collective)</h3>
       <div class="row" style="margin:0"><button data-act="display" data-v="classement">📺 Afficher sur l'écran</button><button class="primary" data-act="pdf">📄 Exporter le bilan en PDF</button></div></div>
       <div class="scroll">${classementScreen().replace('class="clTitle"', 'class="clTitle hidden"')}</div>
       <p class="mut">Ce classement se fait uniquement sur la note d'équipe. Le résultat sportif (victoires, nuls, défaites, buts) est donné à titre d'information. Les notes sont recalculées avec le barème actuel pour que tous les matchs soient comparés de la même façon.</p>
@@ -805,7 +811,7 @@ function exportPDF() {
   const d = new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
   $('#print').innerHTML = `
     <h1>${esc(cfg().title)} – Bilan de la journée</h1><div class="small">${esc(d)} · Format : ${esc(cfg().format || '')} · ${ms.length} match(s) joué(s)</div>
-    <h2>Classement (évaluation collective)</h2>
+    <h2>Évaluation du match (évaluation collective)</h2>
     <table><thead><tr><th>Rang</th><th class="l">Équipe</th><th>Matchs</th><th>Note totale</th><th>Moyenne / match</th><th>Fautes</th><th>V-N-D (info)</th><th>Buts pour / contre (info)</th></tr></thead>
     <tbody>${st.map(t => `<tr><td>${t.rank}</td><td class="l"><b>${esc(t.name)}</b></td><td>${t.played}</td><td><b>${fmt(t.pts)}</b></td><td>${t.played ? fmt(t.pts / t.played) : '–'}</td><td>${t.fouls}</td><td>${t.w}-${t.d}-${t.l}</td><td>${t.gf} / ${t.ga}</td></tr>`).join('')}</tbody></table>
     <h2>Classement UNSS (victoires, puis moins de fautes)</h2>
@@ -918,7 +924,7 @@ document.addEventListener('click', async e => {
       case 'logout': await Auth.logout(); break;
       case 'ptab': S.adminTab = ds.v; renderProfTop(); renderProfBody(); break;
       case 'openScreen': window.open(location.href.split('#')[0] + '#ecran', 'futsalEcran'); break;
-      case 'display': await DB.set('live/display', ds.v); toast(ds.v === 'match' ? 'L\'écran affiche le match' : ds.v === 'unss' ? 'L\'écran affiche le classement UNSS' : 'L\'écran affiche le classement', 'ok'); break;
+      case 'display': await DB.set('live/display', ds.v); DB.set('live/appVersion', APP_VERSION).catch(() => {}); toast(ds.v === 'match' ? 'L\'écran affiche le match' : ds.v === 'unss' ? 'L\'écran affiche le classement UNSS' : 'L\'écran affiche l\'évaluation du match', 'ok'); break;
       case 'toggleCode': S.showCode = !S.showCode; renderProfBody(); break;
 
       /* Match en cours */
