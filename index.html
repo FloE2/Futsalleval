@@ -84,6 +84,9 @@ body.fit .tab,body.fit .pub.big{height:100%}
 /* ---------- Écran public / projection ---------- */
 .pub{min-height:100vh;padding:16px;position:relative}
 .pub.big{height:100vh;overflow:hidden;padding:1.5vw 2vw;display:flex;flex-direction:column}
+#fsView{position:fixed;inset:0;z-index:45;background:var(--bg);overflow:auto;padding:1.5vw 2vw}
+#fsView .fsBar{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+#fsView .fsBar button.on{background:#22c3ee;color:#04121f;font-weight:800}
 #pubMain{flex:1;display:flex;flex-direction:column;min-height:0}
 .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:800;letter-spacing:1px;font-size:14px;background:var(--panel2)}
 .badge.live{background:#5a0f15;color:#ffb3b8}
@@ -249,7 +252,7 @@ const firebaseConfig = {
 /* ===================================================================== */
 
 /* Comptes Google autorisés à piloter l'outil (espace professeur) */
-const APP_VERSION = 'v8 – 16/12';
+const APP_VERSION = 'v9 – 16/12';
 const ADMIN_EMAILS = ['florianeude@gmail.com', 'cosperecemeric@gmail.com', 'yveslecalvez22@gmail.com'];
 /* Gmail ignore les points : florian.eude@ = florianeude@ */
 const normEmail = e => { e = String(e || '').toLowerCase().trim(); const [u, d] = e.split('@'); return (d === 'gmail.com' || d === 'googlemail.com') ? u.replace(/\./g, '') + '@gmail.com' : e; };
@@ -688,8 +691,22 @@ function renderProfTop() {
     </div></header>
     <nav class="pTabs">${tabs.map(([k, l]) => `<button data-act="ptab" data-v="${k}" class="${S.adminTab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
+/* Affichage plein écran du classement directement sur le PC du prof */
+function renderFsView() {
+  let v = $('#fsView');
+  if (!S.fsView) { if (v) v.remove(); return; }
+  if (!v) { v = document.createElement('div'); v.id = 'fsView'; document.body.appendChild(v); }
+  v.innerHTML = `<div class="fsBar">
+      <button data-act="display" data-v="classement" class="${S.fsView === 'classement' ? 'on' : ''}">Évaluation du match</button>
+      <button data-act="display" data-v="unss" class="${S.fsView === 'unss' ? 'on' : ''}">Classement UNSS</button>
+      <button data-act="closeFs">✕ Fermer</button></div>
+    ${S.fsView === 'unss' ? classementUNSSScreen() : classementScreen()}`;
+}
+function closeFs() { S.fsView = null; renderFsView(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.fsView) closeFs(); });
 function refreshProf(kind) {
   if (!S.admin) return;
+  if (S.fsView) renderFsView();
   if (!$('#pTop')) return renderProf();
   renderProfTop();
   const t = S.adminTab;
@@ -924,7 +941,14 @@ document.addEventListener('click', async e => {
       case 'logout': await Auth.logout(); break;
       case 'ptab': S.adminTab = ds.v; renderProfTop(); renderProfBody(); break;
       case 'openScreen': window.open(location.href.split('#')[0] + '#ecran', 'futsalEcran'); break;
-      case 'display': await DB.set('live/display', ds.v); DB.set('live/appVersion', APP_VERSION).catch(() => {}); toast(ds.v === 'match' ? 'L\'écran affiche le match' : ds.v === 'unss' ? 'L\'écran affiche le classement UNSS' : 'L\'écran affiche l\'évaluation du match', 'ok'); break;
+      case 'closeFs': closeFs(); break;
+      case 'display':
+        if (ds.v === 'match') closeFs();
+        else {
+          const first = !S.fsView; S.fsView = ds.v; renderFsView();
+          if (first && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+        }
+        await DB.set('live/display', ds.v); DB.set('live/appVersion', APP_VERSION).catch(() => {}); toast(ds.v === 'match' ? 'L\'écran affiche le match' : ds.v === 'unss' ? 'L\'écran affiche le classement UNSS' : 'L\'écran affiche l\'évaluation du match', 'ok'); break;
       case 'toggleCode': S.showCode = !S.showCode; renderProfBody(); break;
 
       /* Match en cours */
